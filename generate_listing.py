@@ -665,7 +665,12 @@ def generate_site_structure() -> None:
     # Path from a book's notes/ dir (3 levels below root) to Notes/pdf/…
     pdf_preamble = "../../../Notes/pdf/preamble.tex"
     pdf_filter   = "../../../Notes/pdf/code-output.lua"
+    # code of executed cells → final "Code" appendix, for books that set
+    # `code-appendix: true`; runs first, before the look tags the code
+    appendix_filter = "../../../Notes/pdf/code-appendix.lua"
     html_filter  = "../../../Notes/pdf/tex-to-svg.lua"
+    # preamble.tex's one-line macros (\abs, \expval, \emark…) for MathJax
+    mathjax_filter = "../../../Notes/pdf/mathjax-macros.lua"
     # the notes look for code output and callouts, both formats
     look_filter  = "../../../Notes/pdf/phu-look.lua"
     phu_theme    = "../../../Notes/pdf/phu.theme"
@@ -692,7 +697,7 @@ def generate_site_structure() -> None:
                 "number-sections":   True,
                 "toc-depth":         3,
                 "include-in-header": [pdf_preamble],
-                "filters":           [pdf_filter, look_filter],
+                "filters":           [appendix_filter, pdf_filter, look_filter],
                 # monochrome highlighting; no fill (preamble.tex draws the rules)
                 "highlight-style":   phu_theme,
                 "code-block-bg":     False,
@@ -727,7 +732,7 @@ def generate_site_structure() -> None:
                 # Swap `\input{X.tex}` and inline TikZ blocks for the
                 # SVGs pre-rendered by Notes/pdf/build-tex-svg.py. The
                 # filter is a no-op for non-HTML output.
-                "filters":                 [html_filter, look_filter],
+                "filters":                 [html_filter, mathjax_filter, look_filter],
                 "include-after-body":      {"text": image_protect},
             }
         },

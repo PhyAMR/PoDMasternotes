@@ -31,6 +31,32 @@
 \providecommand{\vec}[1]{\boldsymbol{#1}}
 \providecommand{\dv}[2]{\frac{d#1}{d#2}}
 \providecommand{\pdv}[2]{\frac{\partial #1}{\partial #2}}
+% The other physics commands the math snippets write (doc-kit
+% snippets/luasnip/math.lua), in the plain forms of doc-kit's phu-macros.tex;
+% mathjax-macros.lua hands them to MathJax like the rest.
+\providecommand{\vu}[1]{\hat{\boldsymbol{#1}}}
+\providecommand{\expval}[1]{\left\langle #1 \right\rangle}
+\providecommand{\mel}[3]{\left\langle #1 \middle| #2 \middle| #3 \right\rangle}
+\providecommand{\ketbra}[2]{\left| #1 \right\rangle\!\left\langle #2 \right|}
+\providecommand{\comm}[2]{\left[ #1, #2 \right]}
+\providecommand{\acomm}[2]{\left\{ #1, #2 \right\}}
+\providecommand{\order}[1]{\mathcal{O}\left( #1 \right)}
+\providecommand{\eval}[1]{\left. #1 \right|}
+\providecommand{\grad}{\boldsymbol{\nabla}}
+\providecommand{\vdot}{\boldsymbol{\cdot}}
+\providecommand{\curl}{\boldsymbol{\nabla}\times}
+\providecommand{\laplacian}{\nabla^2}
+\providecommand{\dd}{\mathrm{d}}
+\usepackage{witharrows}  % DispWithArrows
+% \emark \enote \emargin: ring a term, an arrow to a note (the phuannotate
+% package, ~/code/phuannotate; without it the stand-ins below box the term)
+\IfFileExists{phuannotate.sty}{\usepackage{phuannotate}}{}
+% In HTML, DispWithArrows and annotated $$ equations become images
+% (build-tex-svg.py, tex-to-svg.lua); in inline math MathJax boxes the
+% term and puts the note after it.
+\providecommand{\emark}[3][]{\boxed{#3}}
+\providecommand{\enote}[3][]{\quad\text{(#3)}}
+\providecommand{\emargin}[3][]{\quad\text{(#3)}}
 % Number sets and probability, as in doc-kit's phu-macros.tex: reports
 % written with doc-kit (e.g. the PMLS homework) use them, and they also
 % become chapters of these books.
@@ -130,6 +156,11 @@
 \usepackage{etoolbox}
 \usepackage{fancyvrb}
 \usepackage{fvextra}   % adds the breaklines/breakanywhere keys to \fvset
+% fvextra loads lineno, which since v5.7 (TeX Live 2026) writes to the .aux
+% on every page through the build/column/before hook. With mdframed that
+% write sends a code block starting near the foot of a page into an endless
+% run of empty pages (PMLS, Oct 2026). Nothing here uses \linelabel, so drop it.
+\RemoveFromHook{build/column/before}[lineno]
 \usepackage{enumitem}
 \setlist{itemsep=2pt, topsep=4pt, parsep=0pt}
 

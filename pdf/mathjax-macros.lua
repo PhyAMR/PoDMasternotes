@@ -91,10 +91,15 @@ local function preamble_macros()
       if not name then name, rest = line:match("^\\newcommand%s*{\\(%a+)}%s*(.*)$") end
       if name and not SKIP[name] then
         local n, after = rest:match("^%[(%d)%]%s*(.*)$")
+        local default -- an optional first argument: \providecommand{\emark}[3][]{…}
+        if after then
+          local d, rest2 = after:match("^%[(.-)%]%s*(.*)$")
+          if d then default, after = d, rest2 end
+        end
         body = (after or rest):match("^%b{}")          -- nil for multi-line definitions
         if body then
           body = css_colours(body:sub(2, -2))
-          macros[name] = n and { body, tonumber(n) } or body
+          macros[name] = n and { body, tonumber(n), default } or body
         end
       end
     end

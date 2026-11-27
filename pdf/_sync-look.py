@@ -6,6 +6,7 @@ This repository builds without doc-kit, so the look lives here as copies:
                    environments" markers comes from latex/phunotes.sty
   phu-output.lua   extensions/phu/phu-output.lua (code output, unchanged)
   phu.theme        extensions/phu/phu.theme (code highlighting)
+  code-appendix.lua  extensions/phu/code-appendix.lua (code → final appendix)
 Run it after changing the look in doc-kit:  python3 Notes/pdf/_sync-look.py
 """
 import shutil
@@ -27,6 +28,6 @@ section = (START + " " + "-" * 30 + "\n\\usepackage{caption}\n\\makeatletter\n"
 pre = (HERE / "preamble.tex").read_text()
 i, j = pre.index(START), pre.index(END)
 (HERE / "preamble.tex").write_text(pre[:i] + section + pre[j:])
-for name in ("phu-output.lua", "phu.theme"):
+for name in ("phu-output.lua", "phu.theme", "code-appendix.lua"):
     shutil.copy(KIT / "extensions" / "phu" / name, HERE / name)
-print("synced preamble.tex, phu-output.lua, phu.theme from", KIT)
+print("synced preamble.tex, phu-output.lua, phu.theme, code-appendix.lua from", KIT)

@@ -20,6 +20,13 @@ Two patterns are handled:
      Hashed by content, compiled once, cached under
         <course>/notes/Grafiche/_inline_cache/<sha1>.svg
 
+  3. Equations MathJax can't draw, cached the same way: a DispWithArrows /
+     WithArrows environment (witharrows), fenced or written straight into
+     the text, and a $$ … $$ equation with \emark (doc-kit's phuannotate:
+     a ringed term with an arrow to a note). They see the math macros of
+     preamble.tex (its one-line definitions), and a second pdflatex pass
+     places their TikZ arrows.
+
 A small JSON index (Grafiche/_inline_cache/index.json) maps each hash
 to the original chapter + block index so the Lua filter can replace by
 hash without re-walking the AST.
@@ -61,6 +68,10 @@ PREAMBLE = r"""
 \usepackage{xcolor}
 \usepackage{amsmath,amssymb,amsthm,mathtools}
 \usepackage{braket}          % \ket, \bra, \braket — used by IQH transmon figures
+\usepackage{cancel}
+\usepackage{witharrows}      % DispWithArrows
+\usepackage{phuannotate}     % \emark \enote \emargin (doc-kit)
+%__MATH_MACROS__
 \usepackage{booktabs,multirow,array,subcaption}
 \usepackage{tikz}
 \usepackage{circuitikz}
@@ -114,12 +125,30 @@ _PGFPLOTS_USE = re.compile(
 )
 
 
+_DEFINITION = re.compile(r"^\\(?:providecommand|newcommand|DeclareMathOperator)\*?\s*\{\\[A-Za-z]+\}")
+
+
+def _math_macros() -> str:
+    """The one-line math definitions of Notes/pdf/preamble.tex (\\abs,
+    \\expval, \\R…), as mathjax-macros.lua gives them to MathJax, so the
+    equations compiled here read like the PDF's."""
+    preamble = Path(__file__).resolve().parent / "preamble.tex"
+    lines = []
+    for line in preamble.read_text(encoding="utf-8").splitlines():
+        code = line.split("%", 1)[0] if "\\%" not in line else line
+        if _DEFINITION.match(line) and code.count("{") == code.count("}"):
+            lines.append(line.replace("\\newcommand", "\\providecommand", 1)
+                         if line.startswith("\\newcommand") else line)
+    return "\n".join(lines)
+
+
 def _build_preamble(tex_body: str) -> str:
     """Return the standalone preamble, loading pgfplots only when the
     body actually uses an axis env or \\addplot."""
+    preamble = PREAMBLE.replace("%__MATH_MACROS__", _math_macros())
     if _PGFPLOTS_USE.search(tex_body):
-        return PREAMBLE.replace("%__PGFPLOTS_SLOT__", PGFPLOTS_SNIPPET)
-    return PREAMBLE.replace("%__PGFPLOTS_SLOT__", "")
+        return preamble.replace("%__PGFPLOTS_SLOT__", PGFPLOTS_SNIPPET)
+    return preamble.replace("%__PGFPLOTS_SLOT__", "")
 
 
 # Strip outer figure / center wrappers so `standalone` doesn't choke on
@@ -189,6 +218,15 @@ RAW_LATEX_BLOCK = re.compile(
     re.DOTALL | re.MULTILINE,
 )
 INPUT_RE = re.compile(r"\\input\s*\{([^}]+)\}")
+# Equations MathJax can't draw (pattern 3)
+MATH_FIGURE = re.compile(r"\\begin\{(?:DispWithArrows|WithArrows)\*?\}|\\emark\b")
+# a DispWithArrows written straight into the text: Pandoc makes it a raw
+# block whose text runs from \begin to \end
+RAW_ENV = re.compile(
+    r"^\\begin\{(?P<env>DispWithArrows\*?|WithArrows)\}.*?\\end\{(?P=env)\}",
+    re.DOTALL | re.MULTILINE,
+)
+DISPLAY_MATH = re.compile(r"\$\$(?P<body>.+?)\$\$", re.DOTALL)
 
 
 def _run(cmd, cwd=None, timeout=60):
@@ -225,9 +263,15 @@ def _compile_to_svg(tex_body: str, out_svg: Path, *, label: str) -> bool:
             _build_preamble(tex_body)
             + _strip_figure_wrapper(tex_body) + POSTAMBLE,
             encoding="utf-8")
-        # pdflatex: one pass is enough for standalone tikz figures.
+        # pdflatex: one pass is enough for standalone tikz figures; TikZ
+        # "remember picture" (witharrows' arrows, phuannotate's rings) is
+        # placed on a second one.
         r = _run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error",
                   "fig.tex"], cwd=tmp)
+        aux = tmp / "fig.aux"
+        if r.returncode == 0 and aux.is_file() and "pgfsyspdfmark" in aux.read_text(errors="replace"):
+            r = _run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error",
+                      "fig.tex"], cwd=tmp)
         pdf = tmp / "fig.pdf"
         if not pdf.is_file():
             sys.stderr.write(f"  ✗ pdflatex failed for {label}\n")
@@ -312,8 +356,10 @@ def process_course(notes_dir: Path) -> tuple[int, int, int]:
             if INPUT_RE.fullmatch(body.strip()):
                 continue
             # Only the figure-y blocks. Cheap heuristic: must contain a
-            # tikzpicture / circuitikz / figure environment.
-            if not re.search(r"\\begin\{(tikzpicture|circuitikz|figure|tabular|table)\}", body):
+            # tikzpicture / circuitikz / figure environment, or an equation
+            # MathJax can't draw.
+            if not (re.search(r"\\begin\{(tikzpicture|circuitikz|figure|tabular|table)\}", body)
+                    or MATH_FIGURE.search(body)):
                 continue
             h = _sha1(body)
             svg_path = inline_cache_dir / f"{h}.svg"
@@ -329,6 +375,31 @@ def process_course(notes_dir: Path) -> tuple[int, int, int]:
                     failed += 1
                     continue
             inline_index[h] = {"chapter": qmd.name, "block": i}
+
+        # ── Pattern 3: DispWithArrows outside a fence, annotated $$ ─────
+        fenced = [m.span() for m in RAW_LATEX_BLOCK.finditer(text)]
+        def outside(m):
+            return not any(a <= m.start() < b for a, b in fenced)
+        found = [(m.group(0), m.group(0)) for m in RAW_ENV.finditer(text) if outside(m)]
+        # a full-width box, so the page keeps the notes beside the formula
+        found += [(m.group("body"),
+                   "\\begin{minipage}{\\linewidth}\\[" + m.group("body") + "\\]\\end{minipage}")
+                  for m in DISPLAY_MATH.finditer(text)
+                  if outside(m) and "\\emark" in m.group("body")]
+        for key, source in found:
+            h = _sha1(key)
+            svg_path = inline_cache_dir / f"{h}.svg"
+            if svg_path.is_file():
+                cached += 1
+            else:
+                print(f"  … compiling equation-{h} ({qmd.name})", flush=True)
+                if _compile_to_svg(source, svg_path, label=f"{qmd.name} equation {h}"):
+                    print(f"  ✓ inline-{h}.svg ({qmd.name})", flush=True)
+                    new += 1
+                else:
+                    failed += 1
+                    continue
+            inline_index[h] = {"chapter": qmd.name, "equation": True}
 
     if inline_cache_dir.is_dir():
         index_path.write_text(json.dumps(inline_index, indent=2))
